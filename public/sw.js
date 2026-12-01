@@ -2,7 +2,7 @@
 // Celowo nie cache'uje stron ani API (dane muszą być świeże i zależą od zalogowanego użytkownika).
 // Cache'owane są tylko niezmienne zasoby Next.js (/_next/static, nazwy z hashem) i ikony.
 // Bez sieci nawigacja pokazuje /offline.html.
-const VERSION = "v1";
+const VERSION = "v2";
 const STATIC_CACHE = `pawnspawn-static-${VERSION}`;
 const PRECACHE = ["/offline.html", "/icons/icon-192.png"];
 
