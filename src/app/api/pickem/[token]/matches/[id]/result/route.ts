@@ -1,4 +1,6 @@
+import { after } from "next/server";
 import { withAdmin, ok, bad } from "@/lib/api";
+import { notifyPickem } from "@/lib/pickem-discord";
 import { getTournamentId, setResult } from "@/lib/pickem";
 
 type Ctx = { params: Promise<{ token: string; id: string }> };
@@ -17,6 +19,7 @@ export async function PUT(req: Request, { params }: Ctx) {
     const winner = String(body?.winner_id ?? "");
     if (!winner) return bad("Wybierz zwycięzcę");
     const err = await setResult(tid, id, { winner_id: winner, score_a: score(body?.score_a), score_b: score(body?.score_b) });
+    if (!err) after(() => notifyPickem(true).catch(console.error));
     return err ? bad(err) : ok();
   });
 }

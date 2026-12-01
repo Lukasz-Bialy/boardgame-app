@@ -340,6 +340,48 @@ CREATE TABLE IF NOT EXISTS pickem_picks (
   PRIMARY KEY (match_id, username)
 );
 
+-- Pojedynek 1 na 1 w jednym etapie turnieju: więcej punktów z etapu zabiera stawkę (żetony)
+CREATE TABLE IF NOT EXISTS pickem_duels (
+  id TEXT PRIMARY KEY,
+  tournament_id TEXT NOT NULL REFERENCES pickem_tournaments(id) ON DELETE CASCADE,
+  stage TEXT NOT NULL,          -- etap meczów ('' = mecze bez etapu)
+  challenger TEXT NOT NULL,
+  opponent TEXT NOT NULL,
+  stake INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,         -- 'pending' | 'accepted' | 'declined'
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pickem_duels_t ON pickem_duels(tournament_id);
+
+-- Typy turniejowe (mistrz, finaliści, MVP…), rozliczane przez admina
+CREATE TABLE IF NOT EXISTS pickem_futures (
+  id TEXT PRIMARY KEY,
+  tournament_id TEXT NOT NULL REFERENCES pickem_tournaments(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,           -- 'team' (jedna drużyna) | 'teams' (kilka drużyn) | 'text' (dowolna odpowiedź)
+  title TEXT NOT NULL,
+  choices INTEGER NOT NULL DEFAULT 1, -- ile drużyn typuje się w 'teams'
+  points INTEGER NOT NULL,      -- za trafienie (w 'teams' za każdą trafioną drużynę)
+  closes_at TEXT NOT NULL,      -- do tej chwili można typować, potem typy są jawne
+  answer TEXT,                  -- JSON: id drużyn albo zaakceptowane odpowiedzi; NULL = nierozliczone
+  resolved_at TEXT,
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pickem_future_picks (
+  future_id TEXT NOT NULL REFERENCES pickem_futures(id) ON DELETE CASCADE,
+  username TEXT NOT NULL,
+  answer TEXT NOT NULL,         -- JSON: tablica id drużyn albo [tekst]
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (future_id, username)
+);
+
+-- Wysłane powiadomienia Discord (klucz = rodzaj:id), żeby nic nie poszło dwa razy
+CREATE TABLE IF NOT EXISTS pickem_notified (
+  key TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS adv_images (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL,           -- 'scene' | 'map' | 'portrait'
@@ -384,6 +426,8 @@ export function ensureInit(): Promise<void> {
         "ALTER TABLE pickem_picks ADD COLUMN stake INTEGER NOT NULL DEFAULT 0",
         // Szansa drużyny A z rankingu (kurs bazowy puli); aktualizowana do startu meczu, potem zamrożona
         "ALTER TABLE pickem_matches ADD COLUMN prob_a REAL",
+        // Joker: 1 = punkty z tego meczu liczone podwójnie (jeden na etap)
+        "ALTER TABLE pickem_picks ADD COLUMN joker INTEGER NOT NULL DEFAULT 0",
       ]) {
         await db.execute(sql).catch(() => {});
       }

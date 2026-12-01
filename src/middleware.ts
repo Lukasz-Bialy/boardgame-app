@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 // sprawdza getSession() (layout aplikacji i withAuth w API).
 import { verifySessionToken, SESSION_COOKIE } from "@/lib/auth-token";
 
-const PUBLIC_PATHS = ["/login", "/api/auth/login"];
+// /api/cron sprawdza własny sekret (CRON_SECRET)
+const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/cron"];
 // Strona startowa jest publiczna tylko pod dokładnym adresem "/" (zalogowanych przekierowuje na pulpit).
 const PUBLIC_EXACT = ["/"];
 const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
@@ -54,6 +55,9 @@ export async function middleware(req: NextRequest) {
 
 export const config = {
   // Pomijamy zasoby statyczne Next.js i pliki publiczne.
-  // icon.svg = ikona karty (src/app/icon.svg) — musi być dostępna bez logowania, także na landingu
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|robots.txt).*)"],
+  // icon.svg = ikona karty (src/app/icon.svg) — musi być dostępna bez logowania, także na landingu.
+  // PWA: manifest, service worker, strona offline i ikony też muszą być publiczne.
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|icon.svg|robots.txt|manifest.webmanifest|sw.js|offline.html|icons/).*)",
+  ],
 };

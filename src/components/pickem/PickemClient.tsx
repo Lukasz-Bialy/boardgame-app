@@ -2,8 +2,36 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BarChart3, BookOpen, CalendarDays, Check, Coins, History, Link2, Plus, RefreshCw, Swords, Target, Trophy, Zap } from "lucide-react";
-import { SEED_PER_POINT, START_TOKENS, TOKENS_PER_HIT, fmtPts, halfBonus } from "@/lib/pickem-rules";
+import {
+  BarChart3,
+  BookOpen,
+  CalendarDays,
+  Check,
+  Coins,
+  Flame,
+  History,
+  LineChart,
+  Link2,
+  Plus,
+  RefreshCw,
+  ScrollText,
+  Sparkles,
+  Swords,
+  Target,
+  Trophy,
+  Zap,
+} from "lucide-react";
+import {
+  JOKER_MULT,
+  SEED_PER_POINT,
+  START_TOKENS,
+  STREAK_BONUS,
+  STREAK_BONUS_FROM,
+  STREAK_FIRE,
+  TOKENS_PER_HIT,
+  fmtPts,
+  halfBonus,
+} from "@/lib/pickem-rules";
 import { api } from "@/lib/client";
 import { Avatar } from "@/components/ui";
 import DeleteButton from "@/components/DeleteButton";
@@ -15,13 +43,20 @@ import MatchForm from "./MatchForm";
 import ResultForm from "./ResultForm";
 import MatchCard from "./MatchCard";
 import PowerRanking, { type TournamentRanking } from "./PowerRanking";
+import Duels from "./Duels";
+import Futures from "./Futures";
+import Summary from "./Summary";
 
 // matches = mecze do obstawienia (domyślna), schedule = trwające i czekające na drużyny, history = rozstrzygnięte
-type Tab = "matches" | "schedule" | "history" | "ranking" | "rules";
+// duels = pojedynki 1 na 1, futures = typy na cały turniej, stats = wykres, odznaki i podsumowanie
+type Tab = "matches" | "schedule" | "history" | "duels" | "futures" | "stats" | "ranking" | "rules";
 // Zakładka w adresie (?widok=…), żeby dało się ją podlinkować; strona serwera czyta te same wartości
 const TAB_PARAM: Record<Exclude<Tab, "matches">, string> = {
   schedule: "harmonogram",
   history: "historia",
+  duels: "pojedynki",
+  futures: "turniej",
+  stats: "przebieg",
   ranking: "ranking",
   rules: "zasady",
 };
@@ -79,6 +114,7 @@ function SyncBar({ view, now, isAdmin }: { view: PickemTournamentView; now: numb
 
 // Najwięcej, ile da się wziąć z meczu: punkty + pod prąd + dokładny wynik
 const maxOf = (m: PickemMatch) => m.points + halfBonus(m.points) + m.exactBonus;
+const maxJokerOf = (m: PickemMatch) => maxOf(m) * JOKER_MULT;
 const range = (xs: number[]) => {
   const lo = Math.min(...xs);
   const hi = Math.max(...xs);
@@ -119,14 +155,15 @@ const RulesNote = ({ children }: { children: React.ReactNode }) => (
 
 function Rules({ matches }: { matches: PickemMatch[] }) {
   // Punkty bazowe w kolejności etapów (etap może mieć mecze o różnej wadze — wtedy zakres)
-  const stages: { stage: string; points: number[]; max: number[] }[] = [];
+  const stages: { stage: string; points: number[]; max: number[]; joker: number[] }[] = [];
   for (const m of matches) {
     const stage = m.stage ?? "Mecze";
     const s = stages.find((x) => x.stage === stage);
     if (s) {
       s.points.push(m.points);
       s.max.push(maxOf(m));
-    } else stages.push({ stage, points: [m.points], max: [maxOf(m)] });
+      s.joker.push(maxJokerOf(m));
+    } else stages.push({ stage, points: [m.points], max: [maxOf(m)], joker: [maxJokerOf(m)] });
   }
 
   return (
@@ -148,14 +185,32 @@ function Rules({ matches }: { matches: PickemMatch[] }) {
               "+50% (min. +1)",
             ],
             ["Pudło lub brak typu", "0"],
+            [
+              <span key="j" className="inline-flex items-center gap-1 text-gold">
+                <Sparkles size={12} /> Joker (1 na etap)
+              </span>,
+              `punkty meczu ×${JOKER_MULT}`,
+            ],
+            [
+              <span key="s" className="inline-flex items-center gap-1 text-gold">
+                <Flame size={12} /> Seria od ${STREAK_BONUS_FROM} trafień
+              </span>,
+              `+${STREAK_BONUS} za każde kolejne`,
+            ],
             ["Typowanie", "do startu meczu"],
-            ["Typy innych", "widoczne od startu"],
+            ["Typy innych (i jokery)", "widoczne od startu"],
           ]}
         />
         <RulesNote>
           Pod prąd = trafienie, gdy typowały co najmniej 3 osoby, a na zwycięzcę postawiła najwyżej 1/3 z nich. Mecze
           oznaczone „na wynik” typuje się wynikiem serii (np. 2:1) — trafiony zwycięzca daje punkty, trafiony wynik
           dodatkowo bonus. Bonusy się sumują. Kliknij swój typ jeszcze raz, żeby go cofnąć.
+          <br />
+          <br />
+          Joker podwaja wszystko, co dał mecz (z pod prąd i dokładnym wynikiem). W każdym etapie masz jednego — możesz go
+          przekładać między meczami, dopóki mecz z jokerem się nie zacznie. Seria to trafienia z rzędu w kolejnych meczach;
+          pudło albo brak typu ją zeruje. Od {STREAK_FIRE} trafień przy nicku płonie ogień, od {STREAK_BONUS_FROM} każde
+          kolejne trafienie daje +{STREAK_BONUS} pkt (poza jokerem).
         </RulesNote>
       </RulesPanel>
 
@@ -186,6 +241,23 @@ function Rules({ matches }: { matches: PickemMatch[] }) {
         </RulesNote>
       </RulesPanel>
 
+      <RulesPanel title="Pojedynki i typy turniejowe" icon={<Swords size={17} className="text-gold" />}>
+        <RulesTable
+          rows={[
+            ["Pojedynek", "1 na 1, w jednym etapie"],
+            ["Wygrywa", "więcej punktów z etapu"],
+            ["Nagroda", "stawka rywala (żetony)"],
+            ["Remis", "żetony zostają"],
+            ["Typy turniejowe", "punkty po rozliczeniu"],
+          ]}
+        />
+        <RulesNote>
+          Wyzwanie trzeba przyjąć przed pierwszym meczem etapu, inaczej wygasa. Stawka w trwającym pojedynku jest zajęta, tak
+          jak żetony w zakładach. Typy turniejowe (mistrz, finaliści, MVP…) typuje się do terminu przy pytaniu, a ich punkty
+          dochodzą do klasyfikacji.
+        </RulesNote>
+      </RulesPanel>
+
       {stages.length > 0 && (
         <RulesPanel title="Etapy" icon={<Swords size={17} className="text-gold" />}>
           <table className="w-full text-sm">
@@ -193,8 +265,11 @@ function Rules({ matches }: { matches: PickemMatch[] }) {
               <tr className="text-[11px] uppercase tracking-wider text-muted/80">
                 <th className="px-4 py-2 text-left font-semibold">Etap</th>
                 <th className="px-2 py-2 text-right font-semibold">Pkt</th>
-                <th className="px-4 py-2 text-right font-semibold" title="Z oboma bonusami">
+                <th className="px-2 py-2 text-right font-semibold" title="Z oboma bonusami">
                   Maks.
+                </th>
+                <th className="px-4 py-2 text-right font-semibold" title="Z oboma bonusami i jokerem">
+                  Z jokerem
                 </th>
               </tr>
             </thead>
@@ -203,7 +278,8 @@ function Rules({ matches }: { matches: PickemMatch[] }) {
                 <tr key={s.stage}>
                   <td className="px-4 py-2">{s.stage}</td>
                   <td className="px-2 py-2 text-right font-mono font-bold text-gold">{range(s.points)}</td>
-                  <td className="px-4 py-2 text-right font-mono text-muted">{range(s.max)}</td>
+                  <td className="px-2 py-2 text-right font-mono text-muted">{range(s.max)}</td>
+                  <td className="px-4 py-2 text-right font-mono text-gold/80">{range(s.joker)}</td>
                 </tr>
               ))}
             </tbody>
@@ -276,7 +352,17 @@ function Standings({ rows, me }: { rows: PickemStanding[]; me: string }) {
               </span>
               <Avatar username={s.username} size={30} />
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-semibold">{displayNameOf(s.username)}</div>
+                <div className="flex items-center gap-1 truncate text-sm font-semibold">
+                  {displayNameOf(s.username)}
+                  {s.streak >= STREAK_FIRE && (
+                    <span
+                      className="inline-flex items-center gap-0.5 rounded-full bg-gold/15 px-1.5 text-[11px] font-bold text-gold"
+                      title={`Seria: ${s.streak} trafień z rzędu`}
+                    >
+                      <Flame size={11} className="fill-current" /> {s.streak}
+                    </span>
+                  )}
+                </div>
                 <div className="text-xs text-muted">
                   {s.correct}/{s.decided} trafień{acc !== null ? ` · ${acc}%` : ""}
                   {s.upsets > 0 && (
@@ -287,6 +373,11 @@ function Standings({ rows, me }: { rows: PickemStanding[]; me: string }) {
                   {s.exact > 0 && (
                     <span className="ml-1.5 inline-flex items-center gap-0.5 text-gold" title="Trafione dokładne wyniki">
                       <Target size={10} /> {s.exact}
+                    </span>
+                  )}
+                  {s.jokerHits > 0 && (
+                    <span className="ml-1.5 inline-flex items-center gap-0.5 text-gold" title="Trafione jokery">
+                      <Sparkles size={10} /> {s.jokerHits}
                     </span>
                   )}
                 </div>
@@ -380,6 +471,9 @@ export default function PickemClient({
     else groups.push({ stage, matches: [m] });
   }
   const nextLater = schedule.find((m) => Date.parse(m.starts_at) > now);
+  // Wyzwania czekające na moją odpowiedź i otwarte typy turniejowe bez mojego typu
+  const duelsWaiting = view.duels.filter((d) => d.status === "pending" && d.opponent === me).length;
+  const futuresMissing = view.futures.filter((f) => !f.answer && Date.parse(f.closes_at) > now && !f.myAnswer).length;
 
   async function copyLink() {
     try {
@@ -426,6 +520,9 @@ export default function PickemClient({
             { v: "matches", l: "Do obstawienia", Icon: Swords },
             { v: "schedule", l: "Harmonogram", Icon: CalendarDays },
             { v: "history", l: "Historia", Icon: History },
+            { v: "duels", l: "Pojedynki", Icon: Swords },
+            { v: "futures", l: "Typy turniejowe", Icon: ScrollText },
+            { v: "stats", l: "Przebieg", Icon: LineChart },
             ...(ranking ? [{ v: "ranking", l: "Power ranking", Icon: BarChart3 } as const] : []),
             { v: "rules", l: "Zasady", Icon: BookOpen },
           ] as const
@@ -449,6 +546,16 @@ export default function PickemClient({
                 {missing}
               </span>
             )}
+            {v === "duels" && duelsWaiting > 0 && (
+              <span className="rounded-full bg-gold px-1.5 py-px font-mono text-[11px] font-bold text-onaccent" title="Wyzwania czekają na odpowiedź">
+                {duelsWaiting}
+              </span>
+            )}
+            {v === "futures" && futuresMissing > 0 && (
+              <span className="rounded-full bg-gold px-1.5 py-px font-mono text-[11px] font-bold text-onaccent" title="Pytania bez Twojego typu">
+                {futuresMissing}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -456,6 +563,12 @@ export default function PickemClient({
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         {tab === "rules" ? (
           <Rules matches={view.matches} />
+        ) : tab === "duels" ? (
+          <Duels view={view} me={me} />
+        ) : tab === "futures" ? (
+          <Futures view={view} me={me} now={now} isAdmin={isAdmin} />
+        ) : tab === "stats" ? (
+          <Summary view={view} me={me} />
         ) : tab === "ranking" && ranking ? (
           <PowerRanking ranking={ranking.data} error={ranking.error} teams={view.teams} matches={view.matches} />
         ) : (
@@ -488,7 +601,7 @@ export default function PickemClient({
                     {g.matches.map((m) => (
                       <MatchCard
                         // Nowy typ z serwera (np. unieważniony po poprawce drabinki) resetuje stan karty
-                        key={`${m.id}:${m.myPick}:${m.myLoserWins}:${m.myStake}`}
+                        key={`${m.id}:${m.myPick}:${m.myLoserWins}:${m.myStake}:${m.myJoker}`}
                         token={view.token}
                         match={m}
                         teams={teams}

@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "seed": "node scripts/seed.mjs",
-    "seed:pickem": "node scripts/seed-pickem.mjs"
+    "seed:pickem": "node scripts/seed-pickem.mjs",
+    "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
     "@libsql/client": "^0.14.0",

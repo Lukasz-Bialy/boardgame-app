@@ -978,3 +978,59 @@ html.light {
 @media (prefers-reduced-motion: reduce) {
   .landing-rise, .landing-fade, .landing-float, .landing-marquee, .dice-spin { animation: none; }
 }
+
+/* ─── Pick'em: odsłona typów po starcie meczu, wynik, joker ─── */
+.pick-reveal {
+  animation: pick-reveal 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes pick-reveal {
+  0% { opacity: 0; transform: rotateY(90deg) scale(0.4); }
+  100% { opacity: 1; transform: none; }
+}
+.result-hit {
+  display: inline-block;
+  animation: result-hit 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) 0.2s both;
+}
+@keyframes result-hit {
+  0% { opacity: 0; transform: scale(0.3); }
+  60% { opacity: 1; transform: scale(1.25); }
+  100% { transform: none; }
+}
+.result-miss {
+  display: inline-block;
+  animation: result-miss 0.5s ease-out 0.2s both;
+}
+@keyframes result-miss {
+  0% { opacity: 0; }
+  30%, 70% { opacity: 1; transform: translateX(-4px); }
+  50%, 90% { transform: translateX(4px); }
+  100% { transform: none; }
+}
+.joker-on {
+  animation: joker-glow 2.2s ease-in-out infinite;
+}
+@keyframes joker-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(var(--c-gold) / 0); }
+  50% { box-shadow: 0 0 14px 1px rgb(var(--c-gold) / 0.35); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pick-reveal, .result-hit, .result-miss, .joker-on { animation: none; }
+}
+
+/* Wykres przebiegu klasyfikacji: kolory graczy (kolejność stała, wg listy graczy) */
+.viz-bump {
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #9085e9;
+}
+html.light .viz-bump {
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  --series-6: #4a3aa7;
+}

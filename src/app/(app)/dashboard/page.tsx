@@ -7,6 +7,7 @@ import { listOpenPollsWithVoters, listMeetings } from "@/lib/data-misc";
 import { after } from "next/server";
 import { listOpenMatches, syncTournament, tournamentsDueForSync } from "@/lib/pickem";
 import DashboardPickem from "@/components/pickem/DashboardPickem";
+import { notifyPickem } from "@/lib/pickem-discord";
 import { Avatar, formatDate } from "@/components/ui";
 import { displayNameOf, PLAYERS } from "@/lib/users";
 import { q } from "@/lib/db";
@@ -25,9 +26,11 @@ export default async function DashboardPage() {
     listOpenMatches(session.username),
     tournamentsDueForSync(),
   ]);
-  // Turnieje z lolesports odświeżają się w tle — przy następnym wejściu panel Pick'em ma świeże mecze
-  if (dueSync.length) after(async () => {
+  // Turnieje z lolesports odświeżają się w tle — przy następnym wejściu panel Pick'em ma świeże mecze;
+  // potem powiadomienia Discord (przypomnienia, nowe wyniki)
+  after(async () => {
     for (const id of dueSync) await syncTournament(id).catch(console.error);
+    await notifyPickem().catch(console.error);
   });
 
   const totalPlays = games.reduce((a, g) => a + g.play_count, 0);

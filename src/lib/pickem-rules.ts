@@ -11,7 +11,22 @@ export const halfBonus = (points: number) => Math.max(1, Math.ceil(points * 0.5)
 /** Bonus za dokładny wynik serii; w Bo1 wynik jest zawsze 1:0, więc nie ma czego typować */
 export const exactBonusOf = (points: number, bestOf: number) => (bestOf > 1 ? halfBonus(points) : 0);
 
-export type PickView = { team_id: string; loser_wins: number | null; stake?: number };
+export type PickView = { team_id: string; loser_wins: number | null; stake?: number; joker?: boolean };
+
+/** Joker: punkty z meczu (z bonusami) razy tyle; jeden joker na etap */
+export const JOKER_MULT = 2;
+
+/** Seria trafień: od tylu z rzędu przy nicku pojawia się ogień */
+export const STREAK_FIRE = 3;
+/** …a od tylu każde kolejne trafienie w serii daje bonus */
+export const STREAK_BONUS_FROM = 5;
+export const STREAK_BONUS = 1;
+/** Bonus za trafienie, które przedłuża serię do `streak` */
+export const streakBonusOf = (streak: number) => (streak >= STREAK_BONUS_FROM ? STREAK_BONUS : 0);
+
+/** Klucz etapu meczu — mecze bez etapu tworzą wspólny etap */
+export const stageKey = (stage: string | null) => stage ?? "";
+export const stageLabel = (key: string) => key || "Mecze";
 
 /** Typ wyniku trafiony: zwycięzca się zgadza, a przegrany wygrał tyle map, ile obstawiono */
 export function exactHit(

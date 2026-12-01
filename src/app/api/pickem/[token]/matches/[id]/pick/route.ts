@@ -16,6 +16,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ token: s
       body?.team_id ? String(body.team_id) : null,
       optNum(body?.loser_wins),
       optNum(body?.stake), // brak = stawka bez zmian (np. typ z pulpitu)
+      typeof body?.joker === "boolean" ? body.joker : null, // brak = joker bez zmian
     );
     return err ? bad(err) : ok();
   });

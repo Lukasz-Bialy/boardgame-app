@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Link2, Lock, LockOpen, Trash2 } from "lucide-react";
+import { Check, Link2, Lock, LockOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/client";
-import { Avatar } from "@/components/ui";
+import { Avatar, formatDate } from "@/components/ui";
 import { displayNameOf } from "@/lib/users";
 import type { PollWithResults } from "@/lib/types";
 
@@ -22,6 +22,9 @@ export default function PollVoting({
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [newOption, setNewOption] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const isOpen = poll.is_open === 1;
   const maxVotes = Math.max(1, ...poll.options.map((o) => o.votes));
@@ -34,9 +37,37 @@ export default function PollVoting({
   async function saveVote() {
     setError("");
     setSaving(true);
-    const res = await api(`/api/polls/${poll.token}/vote`, "POST", { optionIds: selected });
+    const res = await api(`/api/polls/${poll.token}/vote`, "POST", { optionIds: current });
     setSaving(false);
     if (!res.ok) return setError(res.error!);
+    router.refresh();
+  }
+
+  async function addOption() {
+    const v = newOption.trim();
+    if (!v) return;
+    setError("");
+    setBusy(true);
+    const body = poll.type === "date" ? { date_value: v, label: formatDate(v) } : { label: v };
+    const res = await api(`/api/polls/${poll.token}/options`, "POST", body);
+    setBusy(false);
+    if (!res.ok) return setError(res.error!);
+    setNewOption("");
+    router.refresh();
+  }
+
+  async function removeOption(o: PollWithResults["options"][number]) {
+    const msg =
+      o.votes > 0
+        ? `Usunąć „${o.label}”? Przepadnie ${o.votes} ${o.votes === 1 ? "głos" : "głosów"}.`
+        : `Usunąć „${o.label}”?`;
+    if (!confirm(msg)) return;
+    setError("");
+    setBusy(true);
+    const res = await api(`/api/polls/${poll.token}/options/${o.id}`, "DELETE");
+    setBusy(false);
+    if (!res.ok) return setError(res.error!);
+    setSelected((s) => s.filter((id) => id !== o.id));
     router.refresh();
   }
 
@@ -64,9 +95,11 @@ export default function PollVoting({
     router.refresh();
   }
 
+  // Po usunięciu opcji przez autora może zostać nieaktualne id w zaznaczeniu
+  const current = selected.filter((id) => poll.options.some((o) => o.id === id));
   const dirty =
-    selected.length !== poll.myVotes.length ||
-    selected.some((id) => !poll.myVotes.includes(id));
+    current.length !== poll.myVotes.length ||
+    current.some((id) => !poll.myVotes.includes(id));
 
   return (
     <div className="space-y-6">
@@ -139,6 +172,48 @@ export default function PollVoting({
         })}
       </div>
 
+      {/* Edycja opcji (autor / admin) */}
+      {canManage && editing && (
+        <div className="panel space-y-3 p-4">
+          <p className="text-sm font-medium">
+            {poll.type === "date" ? "Edycja terminów" : "Edycja opcji"}
+          </p>
+          <div className="space-y-1.5">
+            {poll.options.map((o) => (
+              <div key={o.id} className="flex items-center gap-2 rounded-lg bg-panel2 px-3 py-2 text-sm">
+                <span className="flex-1">{o.label}</span>
+                {o.votes > 0 && (
+                  <span className="font-mono text-xs text-muted">
+                    {o.votes} {o.votes === 1 ? "głos" : "głosów"}
+                  </span>
+                )}
+                <button
+                  onClick={() => removeOption(o)}
+                  disabled={busy || poll.options.length <= 2}
+                  className="text-muted transition hover:text-danger disabled:opacity-40"
+                  title={poll.options.length <= 2 ? "Ankieta musi mieć przynajmniej 2 opcje" : "Usuń"}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <input
+              type={poll.type === "date" ? "date" : "text"}
+              className="input"
+              value={newOption}
+              onChange={(e) => setNewOption(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addOption())}
+              placeholder={poll.type === "date" ? undefined : "np. Nowa gra"}
+            />
+            <button className="btn-ghost shrink-0" onClick={addOption} disabled={busy || !newOption.trim()}>
+              <Plus size={16} /> Dodaj
+            </button>
+          </div>
+        </div>
+      )}
+
       {error && <p className="text-sm text-danger">{error}</p>}
 
       {isOpen ? (
@@ -157,6 +232,17 @@ export default function PollVoting({
       {/* Zarządzanie (autor / admin) */}
       {canManage && (
         <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+          <button className="btn-ghost" onClick={() => setEditing((e) => !e)}>
+            {editing ? (
+              <>
+                <Check size={16} /> Zakończ edycję
+              </>
+            ) : (
+              <>
+                <Pencil size={16} /> {poll.type === "date" ? "Edytuj terminy" : "Edytuj opcje"}
+              </>
+            )}
+          </button>
           <button className="btn-ghost" onClick={toggleOpen}>
             {isOpen ? (
               <>

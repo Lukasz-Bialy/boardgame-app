@@ -1,15 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Clock, Coins, Link2Off, Lock, Minus, Pencil, Plus, Target, Trash2, Trophy, X, Zap } from "lucide-react";
-import { betResult, exactHit, fmtOdds, fmtPts, poolOdds, seedOf, stakeRange } from "@/lib/pickem-rules";
+import { Check, Clock, Coins, Flame, Link2Off, Lock, Minus, Pencil, Plus, Sparkles, Target, Trash2, Trophy, X, Zap } from "lucide-react";
+import { JOKER_MULT, STREAK_FIRE, betResult, exactHit, fmtOdds, fmtPts, poolOdds, seedOf, stakeRange } from "@/lib/pickem-rules";
 import { api } from "@/lib/client";
 import { Avatar } from "@/components/ui";
 import { displayNameOf } from "@/lib/users";
 import type { PickemMatch, PickemTeam } from "@/lib/pickem";
 import { formatMatchTime, timeLeft } from "@/lib/pickem-time";
 import { TeamLogo, slotHint } from "./parts";
+
+// Odsłona typów i wyniku animuje się raz — przy pierwszym obejrzeniu w tej przeglądarce
+const SEEN_KEY = "pickem:seen";
+function useFirstSeen(key: string, ready: boolean): boolean {
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      const seen: string[] = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]");
+      if (seen.includes(key)) return;
+      localStorage.setItem(SEEN_KEY, JSON.stringify([...seen, key].slice(-400)));
+      setFresh(true);
+    } catch {}
+  }, [key, ready]);
+  return fresh;
+}
 
 export default function MatchCard({
   token,
@@ -43,6 +59,7 @@ export default function MatchCard({
   const [lw, setLw] = useState(m.myLoserWins); // typ wyniku: ile map wygra przegrany
   const [stake, setStake] = useState(m.myStake); // żetony postawione na typ
   const [stakeInput, setStakeInput] = useState(String(m.myStake)); // pole stawki w trakcie wpisywania
+  const [joker, setJoker] = useState(m.myJoker);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -51,6 +68,8 @@ export default function MatchCard({
   const known = !!(m.a && m.b);
   const canPick = !started && known && !m.winner_id;
   const decided = !!m.winner_id;
+  const revealPicks = useFirstSeen(`${m.id}:p`, !!m.picks && m.voters.length > 0);
+  const revealResult = useFirstSeen(`${m.id}:w`, decided && !!m.myPick);
   const need = Math.ceil(m.best_of / 2);
   const scoreText = (loserWins: number) => `${need}:${loserWins}`;
 
@@ -68,19 +87,27 @@ export default function MatchCard({
     "flex h-8 w-8 items-center justify-center rounded-lg border border-line text-cream transition enabled:hover:border-gold/50 disabled:opacity-30";
 
   // Cofnięcie typu kasuje też zakład; zmiana drużyny przenosi stawkę na nowy typ, nowy typ startuje od minimum
-  async function save(nextPick: string | null, nextLw: number | null, nextStake = Math.max(stake, minStake)) {
+  // nextJoker: null = bez zmiany jokera
+  async function save(
+    nextPick: string | null,
+    nextLw: number | null,
+    nextStake = Math.max(stake, minStake),
+    nextJoker: boolean | null = null,
+  ) {
     if (!canPick || busy) return;
-    const prev = [pick, lw, stake] as const;
+    const prev = [pick, lw, stake, joker] as const;
     setPick(nextPick);
     setLw(nextPick ? nextLw : null);
     setStake(nextPick ? nextStake : 0);
     setStakeInput(String(nextPick ? nextStake : 0));
+    setJoker(nextPick ? nextJoker ?? joker : false);
     setBusy(true);
     setError("");
     const res = await api(`/api/pickem/${token}/matches/${m.id}/pick`, "PUT", {
       team_id: nextPick,
       loser_wins: nextPick ? nextLw : null,
       stake: nextPick ? nextStake : 0,
+      ...(nextJoker !== null && { joker: nextJoker }),
     });
     setBusy(false);
     if (!res.ok) {
@@ -88,6 +115,7 @@ export default function MatchCard({
       setLw(prev[1]);
       setStake(prev[2]);
       setStakeInput(String(prev[2]));
+      setJoker(prev[3]);
       return setError(res.error!);
     }
     router.refresh();
@@ -99,6 +127,9 @@ export default function MatchCard({
   const chooseScore = (team: string, n: number) => save(pick === team && lw === n ? null : team, n);
   // W meczu na wynik typuje się przez przyciski wyniku, nie przez kliknięcie drużyny
   const teamClickable = canPick && !m.exact;
+  // Stan jokera po lokalnych zmianach: zdjęty stąd wraca do puli etapu
+  const jokerState = joker ? "mine" : m.jokerState === "mine" ? "free" : m.jokerState;
+  const toggleJoker = () => save(pick, lw, stake, !joker);
 
   async function remove() {
     if (!confirm("Usunąć ten mecz wraz z typami? Mecze, które z niego brały drużynę, wrócą do „do ustalenia”.")) return;
@@ -167,16 +198,22 @@ export default function MatchCard({
         </button>
         {m.picks && id && (
           <div className="flex min-h-6 flex-wrap justify-center gap-1">
-            {backers.map(([u, p]) => {
+            {backers.map(([u, p], i) => {
               const exact = exactHit(m, p);
               return (
                 <span
                   key={u}
-                  title={`${displayNameOf(u)}${p.loser_wins !== null ? ` · wynik ${scoreText(p.loser_wins)}` : ""}${exact ? " · trafiony!" : ""}`}
-                  className="flex flex-col items-center gap-0.5"
+                  title={`${displayNameOf(u)}${p.loser_wins !== null ? ` · wynik ${scoreText(p.loser_wins)}` : ""}${p.joker ? " · joker ×2" : ""}${exact ? " · trafiony!" : ""}`}
+                  className={`flex flex-col items-center gap-0.5 ${revealPicks ? "pick-reveal" : ""}`}
+                  style={revealPicks ? { animationDelay: `${150 + i * 140}ms` } : undefined}
                 >
                   <span className="relative">
                     <Avatar username={u} size={22} />
+                    {p.joker && (
+                      <span className="absolute -left-1.5 -top-1.5 rounded-full bg-gold px-1 font-mono text-[8px] font-extrabold leading-[13px] text-onaccent ring-2 ring-panel">
+                        ×{JOKER_MULT}
+                      </span>
+                    )}
                     {decided && (
                       <span
                         className={`absolute -bottom-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full ring-2 ring-panel ${
@@ -208,7 +245,8 @@ export default function MatchCard({
   }
 
   const exactMine = pick ? exactHit(m, { team_id: pick, loser_wins: lw }) : false;
-  const gained = decided && pick ? (pick === m.winner_id ? m.points + m.bonus + (exactMine ? m.exactBonus : 0) : 0) : null;
+  const myResult = m.results?.[me];
+  const gained = decided && pick ? myResult?.pts ?? 0 : null;
   const pickedTeam = pick ? teams.get(pick) : null;
   const myBet = decided && pick && stake ? betResult(stake, pick === m.winner_id, oddsOf(m.winner_id)) : null;
   const pickOdds = pick ? oddsOf(pick) : 0;
@@ -234,6 +272,14 @@ export default function MatchCard({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2.5 text-muted">
+          {joker && (
+            <span
+              className="inline-flex items-center gap-0.5 rounded-full bg-gold px-2 py-0.5 font-mono text-xs font-extrabold text-onaccent"
+              title="Twój joker: punkty z tego meczu liczą się podwójnie"
+            >
+              <Sparkles size={11} /> ×{JOKER_MULT}
+            </span>
+          )}
           {/* Punkty bazowe za trafienie — zawsze widoczne, także przy 1 pkt */}
           <span
             className="rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 font-mono text-xs font-bold text-gold"
@@ -352,6 +398,33 @@ export default function MatchCard({
         </div>
       )}
 
+      {/* Joker: jeden na etap, podwaja punkty z meczu */}
+      {canPick && pick && (
+        <button
+          type="button"
+          onClick={toggleJoker}
+          disabled={busy || jokerState === "spent"}
+          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition disabled:opacity-50 ${
+            joker
+              ? "joker-on border-gold bg-gold/15 text-gold"
+              : "border-dashed border-line text-muted enabled:hover:border-gold/60 enabled:hover:text-gold"
+          }`}
+          title="Jeden joker na etap — punkty z tego meczu (z bonusami) razy dwa"
+        >
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <Sparkles size={14} />
+            {joker
+              ? `Joker ×${JOKER_MULT} — kliknij, żeby zdjąć`
+              : jokerState === "elsewhere"
+                ? "Przenieś tu jokera z innego meczu etapu"
+                : jokerState === "spent"
+                  ? "Joker z tego etapu już zużyty"
+                  : `Zagraj jokera ×${JOKER_MULT}`}
+          </span>
+          <span className="shrink-0 text-[11px] opacity-80">1 na etap</span>
+        </button>
+      )}
+
       {error && <p className="text-xs text-danger">{error}</p>}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/50 pt-3 text-xs">
@@ -361,9 +434,29 @@ export default function MatchCard({
           </span>
         ) : decided ? (
           <span className="inline-flex flex-wrap items-center gap-2">
-            <span className={gained ? "font-semibold text-felt" : "text-muted"}>
+            <span
+              className={`${gained ? "font-semibold text-felt" : "text-muted"} ${revealResult ? (gained ? "result-hit" : "result-miss") : ""}`}
+            >
               {gained === null ? "Bez Twojego typu" : gained ? `Trafiony · +${gained} pkt` : "Pudło · 0 pkt"}
             </span>
+            {myResult?.joker && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
+                  gained ? "bg-gold/15 text-gold" : "bg-danger/15 text-danger"
+                }`}
+              >
+                <Sparkles size={11} /> {gained ? `Joker ×${JOKER_MULT}` : "Spalony joker"}
+              </span>
+            )}
+            {!!myResult && myResult.streak >= STREAK_FIRE && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-gold/15 px-2 py-0.5 font-semibold text-gold"
+                title="Trafienia z rzędu"
+              >
+                <Flame size={11} /> Seria {myResult.streak}
+                {myResult.streakBonus > 0 && ` · +${myResult.streakBonus}`}
+              </span>
+            )}
             {m.bonus > 0 && (
               <span
                 className="inline-flex items-center gap-1 rounded-full bg-gold/15 px-2 py-0.5 font-semibold text-gold"

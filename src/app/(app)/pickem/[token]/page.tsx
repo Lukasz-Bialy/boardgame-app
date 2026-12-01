@@ -5,6 +5,7 @@ import { after } from "next/server";
 import { ArrowLeft } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { getTournamentView, saveBaseProbs, syncDue, syncTournament } from "@/lib/pickem";
+import { notifyPickem } from "@/lib/pickem-discord";
 import { eloGameProb, seriesProb } from "@/lib/pickem-rules";
 import { getGpr, refreshGpr, type GprTeam } from "@/lib/gpr";
 import PickemClient from "@/components/pickem/PickemClient";
@@ -30,7 +31,11 @@ export default async function PickemTournamentPage({
 
   // Turniej z lolesports odświeża się po wyświetleniu strony, bez czekania na odpowiedź API
   const syncing = syncDue(view);
-  if (syncing) after(() => syncTournament(view.id).then(() => {}, console.error));
+  // …a potem powiadomienia Discord (nowe wyniki z synchronizacji, przypomnienia)
+  after(async () => {
+    if (syncing) await syncTournament(view.id).catch(console.error);
+    await notifyPickem().catch(console.error);
+  });
 
   let ranking: TournamentRanking | null = null;
   let rankingError: string | null = null;
@@ -86,11 +91,17 @@ export default async function PickemTournamentPage({
             ? "schedule"
             : widok === "historia"
               ? "history"
-              : widok === "zasady"
-                ? "rules"
-                : showRanking && widok === "ranking"
-                  ? "ranking"
-                  : "matches"
+              : widok === "pojedynki"
+                ? "duels"
+                : widok === "turniej"
+                  ? "futures"
+                  : widok === "przebieg"
+                    ? "stats"
+                    : widok === "zasady"
+                      ? "rules"
+                      : showRanking && widok === "ranking"
+                        ? "ranking"
+                        : "matches"
         }
       />
     </div>

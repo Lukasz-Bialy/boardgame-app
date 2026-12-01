@@ -122,6 +122,54 @@ export async function setVotes(token: string, optionIds: string[], voter: string
   return true;
 }
 
+/** Dopisuje opcję do istniejącej ankiety. Zwraca błąd (tekst) albo null. */
+export async function addPollOption(
+  token: string,
+  opt: { label: string; date_value?: string | null }
+): Promise<string | null> {
+  const poll = (await q<Poll>(`SELECT * FROM polls WHERE token = ?`, [token]))[0];
+  if (!poll) return "Nie znaleziono ankiety";
+  const existing = await q<PollOption>(`SELECT * FROM poll_options WHERE poll_id = ?`, [poll.id]);
+
+  if (poll.type === "date") {
+    if (!opt.date_value) return "Podaj datę";
+    if (existing.some((o) => o.date_value === opt.date_value)) return "Ten termin już jest w ankiecie";
+  } else if (existing.some((o) => o.label.toLowerCase() === opt.label.toLowerCase())) {
+    return "Taka opcja już jest w ankiecie";
+  }
+
+  const maxSort = existing.reduce((m, o) => Math.max(m, o.sort), -1);
+  await run(
+    `INSERT INTO poll_options (id, poll_id, label, game_id, date_value, sort) VALUES (?, ?, ?, NULL, ?, ?)`,
+    [uid(), poll.id, opt.label, poll.type === "date" ? opt.date_value ?? null : null, maxSort + 1]
+  );
+
+  // Terminy trzymamy chronologicznie — nowa data trafia na swoje miejsce
+  if (poll.type === "date") {
+    const all = await q<{ id: string }>(
+      `SELECT id FROM poll_options WHERE poll_id = ? ORDER BY date_value ASC, sort ASC`,
+      [poll.id]
+    );
+    for (let i = 0; i < all.length; i++) {
+      await run(`UPDATE poll_options SET sort = ? WHERE id = ?`, [i, all[i].id]);
+    }
+  }
+  return null;
+}
+
+/** Usuwa opcję wraz z oddanymi na nią głosami. Zwraca błąd (tekst) albo null. */
+export async function deletePollOption(token: string, optionId: string): Promise<string | null> {
+  const poll = (await q<Poll>(`SELECT * FROM polls WHERE token = ?`, [token]))[0];
+  if (!poll) return "Nie znaleziono ankiety";
+  const options = await q<{ id: string }>(`SELECT id FROM poll_options WHERE poll_id = ?`, [poll.id]);
+  if (!options.some((o) => o.id === optionId)) return "Nie znaleziono opcji";
+  if (options.length <= 2) return "Ankieta musi mieć przynajmniej 2 opcje";
+  // Jawnie, bez polegania na ON DELETE CASCADE
+  await run(`DELETE FROM poll_votes WHERE option_id = ?`, [optionId]);
+  await run(`DELETE FROM poll_options WHERE id = ?`, [optionId]);
+  return null;
+}
+
 export async function setPollOpen(token: string, open: boolean): Promise<void> {
   await run(`UPDATE polls SET is_open = ? WHERE token = ?`, [open ? 1 : 0, token]);
 }
